@@ -195,7 +195,6 @@ async def buy_menu(msg: types.Message):
     for k, v in CHALLENGES.items():
         btns.append([InlineKeyboardButton(text=f"{v['name']} — {v['price']:,} {cur}", callback_data=f"buy_{k}")])
     await msg.answer(TEXTS[lang]["choose_tariff"], reply_markup=InlineKeyboardMarkup(inline_keyboard=btns))
-
 @dp.callback_query(F.data.startswith("buy_"))
 async def buy_sel(cb: types.CallbackQuery, state: FSMContext):
     lang = get_lang(cb.from_user.id)
@@ -309,3 +308,4 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+
