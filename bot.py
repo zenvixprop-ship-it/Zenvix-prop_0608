@@ -1,4 +1,7 @@
-import asyncio, logging, os, sqlite3
+import asyncio
+import logging
+import os
+import sqlite3
 from pathlib import Path
 from aiohttp import web
 from aiogram import Bot, Dispatcher, F, types
@@ -122,7 +125,8 @@ def get_lang(uid: int) -> str:
         return row[0] if row and row[0] in TEXTS else "uz"
 
 def is_vip(uid: int) -> bool:
-    if uid == ADMIN_ID: return True
+    if uid == ADMIN_ID:
+        return True
     with sqlite3.connect(DB_PATH) as conn:
         return conn.execute("SELECT COUNT(*) FROM orders WHERE user_id=? AND status='approved'", (uid,)).fetchone()[0] > 0
 
@@ -142,7 +146,11 @@ def menu(lang: str = "uz"):
     ], resize_keyboard=True)
 
 def tf_kb():
-    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⏱ M15", callback_data="xau_tf_M15"), InlineKeyboardButton(text="⏱ H1", callback_data="xau_tf_H1"), InlineKeyboardButton(text="⏱ H4", callback_data="xau_tf_H4")]])
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="⏱ M15", callback_data="xau_tf_M15"),
+        InlineKeyboardButton(text="⏱ H1", callback_data="xau_tf_H1"),
+        InlineKeyboardButton(text="⏱ H4", callback_data="xau_tf_H4")
+    ]])
 
 @dp.message(Command("start"))
 async def start_cmd(msg: types.Message, state: FSMContext):
