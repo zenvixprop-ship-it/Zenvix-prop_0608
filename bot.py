@@ -131,29 +131,23 @@ def is_vip(uid: int) -> bool:
         return conn.execute("SELECT COUNT(*) FROM orders WHERE user_id=? AND status='approved'", (uid,)).fetchone()[0] > 0
 
 def lang_kb():
-    row = [
-        InlineKeyboardButton(text="🇺🇿 Ўзбек тили", callback_data="setlang_uz"),
-        InlineKeyboardButton(text="🇷🇺 Русский язык", callback_data="setlang_ru")
-    ]
-    return InlineKeyboardMarkup(inline_keyboard=[row])
+    b1 = InlineKeyboardButton(text="🇺🇿 Ўзбек тили", callback_data="setlang_uz")
+    b2 = InlineKeyboardButton(text="🇷🇺 Русский язык", callback_data="setlang_ru")
+    return InlineKeyboardMarkup(inline_keyboard=[[b1, b2]])
 
 def menu(lang: str = "uz"):
     t = TEXTS.get(lang, TEXTS["uz"])
-    rows = [
-        [KeyboardButton(text=t["btn_buy"]), KeyboardButton(text=t["btn_mt5"])],
-        [KeyboardButton(text=t["btn_xau"]), KeyboardButton(text=t["btn_calc"])],
-        [KeyboardButton(text=t["btn_ref"]), KeyboardButton(text=t["btn_rules"])],
-        [KeyboardButton(text=t["btn_supp"]), KeyboardButton(text=t["btn_lang"])]
-    ]
-    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+    r1 = [KeyboardButton(text=t["btn_buy"]), KeyboardButton(text=t["btn_mt5"])]
+    r2 = [KeyboardButton(text=t["btn_xau"]), KeyboardButton(text=t["btn_calc"])]
+    r3 = [KeyboardButton(text=t["btn_ref"]), KeyboardButton(text=t["btn_rules"])]
+    r4 = [KeyboardButton(text=t["btn_supp"]), KeyboardButton(text=t["btn_lang"])]
+    return ReplyKeyboardMarkup(keyboard=[r1, r2, r3, r4], resize_keyboard=True)
 
 def tf_kb():
-    row = [
-        InlineKeyboardButton(text="⏱ M15", callback_data="xau_tf_M15"),
-        InlineKeyboardButton(text="⏱ H1", callback_data="xau_tf_H1"),
-        InlineKeyboardButton(text="⏱ H4", callback_data="xau_tf_H4")
-    ]
-    return InlineKeyboardMarkup(inline_keyboard=[row])
+    b1 = InlineKeyboardButton(text="⏱ M15", callback_data="xau_tf_M15")
+    b2 = InlineKeyboardButton(text="⏱ H1", callback_data="xau_tf_H1")
+    b3 = InlineKeyboardButton(text="⏱ H4", callback_data="xau_tf_H4")
+    return InlineKeyboardMarkup(inline_keyboard=[[b1, b2, b3]])
 
 @dp.message(Command("start"))
 async def start_cmd(msg: types.Message, state: FSMContext):
@@ -206,3 +200,4 @@ async def buy_menu(msg: types.Message):
 async def buy_sel(cb: types.CallbackQuery, state: FSMContext):
     lang = get_lang(cb.from_user.id)
     k = cb.data.split("_")[1]
+    await state.update_data(key=k, price=CHALLENGES[k]["price"])
