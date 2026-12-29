@@ -201,3 +201,111 @@ async def buy_sel(cb: types.CallbackQuery, state: FSMContext):
     lang = get_lang(cb.from_user.id)
     k = cb.data.split("_")[1]
     await state.update_data(key=k, price=CHALLENGES[k]["price"])
+    b1 = InlineKeyboardButton(text=TEXTS[lang]["btn_promo"], callback_data="promo")
+    b2 = InlineKeyboardButton(text=TEXTS[lang]["btn_pay"], callback_data="pay")
+    kb = InlineKeyboardMarkup(inline_keyboard=[[b1], [b2]])
+    await cb.message.edit_text(TEXTS[lang]["tariff_info"].format(name=CHALLENGES[k]["name"], price=CHALLENGES[k]["price"]), reply_markup=kb)
+
+@dp.callback_query(F.data == "promo")
+async def promo_ask(cb: types.CallbackQuery, state: FSMContext):
+    lang = get_lang(cb.from_user.id)
+    await state.set_state(OrderState.promo)
+    await cb.message.edit_text(TEXTS[lang]["enter_promo"])
+
+@dp.message(OrderState.promo)
+async def promo_chk(msg: types.Message, state: FSMContext):
+    lang = get_lang(msg.from_user.id)
+    code = (msg.text or "").strip().upper()
+    price = (await state.get_data()).get("price", 0)
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute("SELECT discount_percent FROM promo_codes WHERE code=?", (code,)).fetchone()
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=TEXTS[lang]["btn_pay"], callback_data="pay")]])
+    if not row:
+        return await msg.answer(TEXTS[lang]["promo_not_found"], reply_markup=kb)
+    new_p = int(price * (100 - row[0]) / 100)
+    await state.update_data(price=new_p)
+    await msg.answer(TEXTS[lang]["promo_ok"].format(price=new_p), reply_markup=kb)
+
+@dp.callback_query(F.data == "pay")
+async def pay_go(cb: types.CallbackQuery, state: FSMContext):
+    lang = get_lang(cb.from_user.id)
+    d = await state.get_data()
+    await state.set_state(OrderState.receipt)
+    await cb.message.edit_text(TEXTS[lang]["pay_info"].format(card=CARD_NUMBER, price=d.get("price", 0)))
+
+@dp.message(OrderState.receipt, F.photo)
+async def got_pic(msg: types.Message, state: FSMContext):
+    lang = get_lang(msg.from_user.id)
+    d = await state.get_data()
+    with sqlite3.connect(DB_PATH) as conn:
+        oid = conn.execute("INSERT INTO orders (user_id, challenge_key, final_price) VALUES (?, ?, ?)", (msg.from_user.id, d["key"], d["price"])).lastrowid
+    await state.clear()
+    await msg.answer(TEXTS[lang]["receipt_sent"])
+    photo = msg.photo[-1]
+    file_info = await bot.get_file(photo.file_id)
+    downloaded_file = await bot.download_file(file_info.file_path)
+    ai_report = await analyze_receipt_image(downloaded_file.read())
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✅ Тасдиқлаш", callback_data=f"app_{oid}"), InlineKeyboardButton(text="❌ Рад этиш", callback_data=f"rej_{oid}")]])
+    caption = f"🆕 #{oid} | ID: {msg.from_user.id}\n💼 Тариф: <b>{d['key']}</b> | Сумма: <b>{d['price']:,} сўм</b>\n\n🤖 <b>AI Чек Таҳлили:</b>\n{ai_report}"
+    await bot.send_photo(ADMIN_ID, photo.file_id, caption=caption, reply_markup=kb)
+
+@dp.callback_query(F.data.startswith("app_"))
+async def app_ord(cb: types.CallbackQuery):
+    if cb.from_user.id != ADMIN_ID:
+        return
+    oid = int(cb.data.split("_")[1])
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute("SELECT user_id, challenge_key, final_price, status FROM orders WHERE id=?", (oid,)).fetchone()
+        if not row or row[3] != "pending":
+            return await cb.answer("Кўрилган", show_alert=True)
+        conn.execute("UPDATE orders SET status='approved' WHERE id=?", (oid,))
+        ref = conn.execute("SELECT referrer_id FROM users WHERE user_id=?", (row[0],)).fetchone()
+        if ref and ref[0]:
+            conn.execute("UPDATE users SET balance=balance+? WHERE user_id=?", (int(row[2] * 0.1), ref[0]))
+    user_lang = get_lang(row[0])
+    acc = assign_mt5_account(row[0], row[1])
+    txt = TEXTS[user_lang]["approved_mt5"].format(**acc) if acc else TEXTS[user_lang]["approved_wait"]
+    await bot.send_message(row[0], txt)
+    await cb.message.edit_caption(caption=(cb.message.caption or "") + "\n\n✅ ТАСДИҚЛАНДИ")
+
+@dp.message(F.text.contains("MT5"))
+async def my_mt5(msg: types.Message):
+    lang = get_lang(msg.from_user.id)
+    db = Path(__file__).with_name("zenvix_mt5.db")
+    init_mt5_db(db)
+    with sqlite3.connect(db) as conn:
+        row = conn.execute("SELECT challenge_key, login, password, server FROM mt5_accounts WHERE user_id=? ORDER BY id DESC LIMIT 1", (msg.from_user.id,)).fetchone()
+    if not row:
+        return await msg.answer(TEXTS[lang]["no_mt5"])
+    await msg.answer(f"📊 <b>MT5:</b> {row[0]}\nLogin: <code>{row[1]}</code>\nPass: <code>{row[2]}</code>\nServer: <code>{row[3]}</code>")
+
+@dp.message(F.text)
+async def ai_text_support(msg: types.Message):
+    if msg.text.startswith("/"):
+        return
+    await bot.send_chat_action(chat_id=msg.chat.id, action="typing")
+    reply = await ask_ai_support(msg.text)
+    await msg.answer(reply)
+
+async def health_check(request):
+    return web.Response(text="Zenvix Bot is alive!")
+
+async def start_web_server():
+    app = web.Application()
+    app.router.add_get("/", health_check)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    port = int(os.environ.get("PORT", 8080))
+    site = web.TCPSite(runner, "0.0.0.0", port)
+    await site.start()
+
+async def main():
+    init_db()
+    init_mt5_db()
+    await start_web_server()
+    asyncio.create_task(auto_backup_loop(bot, ADMIN_ID, DB_PATH))
+    print("ZENVIX AI BOT TAYYOR!")
+    await dp.start_polling(bot)
+
+if __name__ == "__main__":
+    asyncio.run(main())
